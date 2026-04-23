@@ -42,88 +42,7 @@ class SlurmPipelineBase(object):
         @raise SpecificationError: if there is anything wrong with the
             specification.
         """
-        stepNames = set()
-
-        if not isinstance(specification, dict):
-            raise SpecificationError("The specification must be a dict")
-
-        if "steps" not in specification:
-            raise SpecificationError(
-                "The specification must have a top-level 'steps' key"
-            )
-
-        if not isinstance(specification["steps"], list):
-            raise SpecificationError("The 'steps' key must be a list")
-
-        for count, step in enumerate(specification["steps"], start=1):
-            if not isinstance(step, dict):
-                raise SpecificationError("Step %d is not a dictionary" % count)
-
-            try:
-                stepName = step["name"]
-            except KeyError:
-                raise SpecificationError("Step %d does not have a 'name' key" % count)
-
-            if not isinstance(stepName, str):
-                raise SpecificationError(
-                    "The 'name' key in step %d is not a string" % count
-                )
-
-            if "script" not in step:
-                raise SpecificationError(
-                    "Step %d (%r) does not have a 'script' key" % (count, stepName)
-                )
-
-            if not isinstance(step["script"], str):
-                raise SpecificationError(
-                    "The 'script' key in step %d (%r) is not a string"
-                    % (count, stepName)
-                )
-
-            if step["name"] in stepNames:
-                raise SpecificationError(
-                    "The name %r of step %d was already used in "
-                    "an earlier step" % (stepName, count)
-                )
-
-            if "collect" in step and not step.get("dependencies"):
-                raise SpecificationError(
-                    "Step %d (%r) is a 'collect' step but does not have any "
-                    "dependencies" % (count, stepName)
-                )
-
-            stepNames.add(stepName)
-
-            if "dependencies" in step:
-                dependencies = step["dependencies"]
-                if not isinstance(dependencies, list):
-                    raise SpecificationError(
-                        "Step %d (%r) has a non-list 'dependencies' key"
-                        % (count, stepName)
-                    )
-
-                # A step cannot depend on itself.
-                if step["name"] in dependencies:
-                    raise SpecificationError(
-                        "Step %d (%r) depends itself" % (count, stepName)
-                    )
-
-                # All named dependencies must already have been specified.
-                for dependency in dependencies:
-                    if dependency not in stepNames:
-                        raise SpecificationError(
-                            "Step %d (%r) depends on a non-existent (or "
-                            "not-yet-defined) step: %r" % (count, stepName, dependency)
-                        )
-
-        if "skip" in specification:
-            if not isinstance(specification["skip"], list):
-                raise SpecificationError("The 'skip' key must be a list")
-            for stepName in specification["skip"]:
-                if stepName not in stepNames:
-                    raise SpecificationError(
-                        "The 'skip' key mentions a non-existent step, '%s'" % stepName
-                    )
+        pass
 
     @staticmethod
     def _loadSpecification(specificationFile: Union[str, Path]) -> dict:
@@ -135,28 +54,7 @@ class SlurmPipelineBase(object):
         @raise ValueError: If C{specificationFile} does not contain valid JSON or TOML.
         @return: The parsed specification as a C{dict}.
         """
-        with open(specificationFile) as fp:
-            try:
-                return json.load(fp)
-            except JSONDecodeError as e:
-                jsonError = e
-
-        with open(specificationFile) as fp:
-            try:
-                specification = toml.load(fp)
-            except toml.decoder.TomlDecodeError as tomlError:
-                raise ValueError(
-                    f"Specification file {specificationFile!r} could not be "
-                    f"parsed as JSON ({jsonError}) or TOML ({tomlError})."
-                )
-            else:
-                # Allow the TOML specification to optionally use 'step' for each step
-                # section, instead of 'steps'.
-                if "step" in specification and "steps" not in specification:
-                    specification["steps"] = specification["step"]
-                    del specification["step"]
-
-                return specification
+        pass
 
     @staticmethod
     def specificationToJSON(specification: dict) -> str:
@@ -166,23 +64,7 @@ class SlurmPipelineBase(object):
         @param specification: A specification C{dict}.
         @return: A C{str} giving C{specification} in JSON form.
         """
-        specification = specification.copy()
-
-        # Convert sets to lists and the steps ordered dictionary into a list.
-        specification["skip"] = list(specification["skip"])
-        steps = []
-        for step in specification["steps"].values():
-            tasks = step["tasks"]
-            for taskName, jobIds in tasks.items():
-                tasks[taskName] = list(sorted(jobIds))
-            taskDependencies = step["taskDependencies"]
-            for taskName, jobIds in taskDependencies.items():
-                taskDependencies[taskName] = list(sorted(jobIds))
-            steps.append(step)
-        specification["steps"] = steps
-        return json.dumps(
-            specification, sort_keys=True, indent=2, separators=(",", ": ")
-        )
+        pass
 
     def finalSteps(self) -> set[str]:
         """
@@ -192,20 +74,4 @@ class SlurmPipelineBase(object):
 
         @return: A C{set} of C{str} step names.
         """
-        # This implementation is slightly inefficient, but is easy to
-        # understand. It would be faster to just gather all step names that
-        # appear in any step dependency and then return the set of all step
-        # names minus that set.
-        steps = self.specification["steps"]
-        result = set()
-        for stepName in steps:
-            for step in steps.values():
-                try:
-                    if stepName in step["dependencies"]:
-                        break
-                except KeyError:
-                    pass
-            else:
-                result.add(stepName)
-
-        return result
+        pass

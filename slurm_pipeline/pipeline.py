@@ -46,34 +46,7 @@ class SlurmPipeline(SlurmPipelineBase):
         @raise SpecificationError: if there is anything wrong with the
             specification.
         """
-        SlurmPipelineBase.checkSpecification(specification)
-
-        for count, step in enumerate(specification["steps"], start=1):
-            try:
-                cwd = step["cwd"]
-            except KeyError:
-                script = step["script"]
-            else:
-                if not path.isdir(cwd):
-                    raise SpecificationError(
-                        "Specification step %d specifies a working directory "
-                        "(%r) that does not exist" % (count, cwd)
-                    )
-
-                script = step["script"]
-                if not path.isabs(script):
-                    script = path.join(cwd, script)
-
-            if not path.exists(script):
-                raise SpecificationError(
-                    "The script %r in step %d does not exist" % (step["script"], count)
-                )
-
-            if not os.access(script, os.X_OK):
-                raise SpecificationError(
-                    "The script %r in step %d is not executable"
-                    % (step["script"], count)
-                )
+        pass
 
     def schedule(
         self,
@@ -128,75 +101,7 @@ class SlurmPipeline(SlurmPipelineBase):
         @return: A specification C{dict}. This is a copy of the original
             specification, updated with information about this scheduling.
         """
-        specification = self.specification
-        steps = specification["steps"]
-        nSteps = len(steps)
-        if nSteps and lastStep is not None and firstStep is None:
-            firstStep = list(specification["steps"])[0]
-        skip = set(skip or ())
-        self._checkRuntime(steps, firstStep, lastStep, skip, nice)
-        specification.update(
-            {
-                "firstStep": firstStep,
-                "force": force,
-                "lastStep": lastStep,
-                "nice": nice,
-                "scheduledAt": time.time(),
-                "scriptArgs": scriptArgs,
-                "skip": skip,
-                "sleep": sleep,
-                "startAfter": startAfter,
-                "steps": steps,
-                "user": getuser(),
-            }
-        )
-
-        environ["SP_FORCE"] = str(int(force))
-        environ["SP_NICE_ARG"] = "--nice" if nice is None else "--nice=%d" % nice
-        firstStepFound = lastStepFound = False
-
-        for stepIndex, stepName in enumerate(steps):
-            if firstStep is not None:
-                if firstStepFound:
-                    if lastStep is not None:
-                        if lastStepFound:
-                            impliedSkip = True
-                        else:
-                            if stepName == lastStep:
-                                impliedSkip = False
-                                lastStepFound = True
-                            else:
-                                impliedSkip = True
-                    else:
-                        impliedSkip = False
-                else:
-                    if stepName == firstStep:
-                        impliedSkip = False
-                        firstStepFound = True
-                    else:
-                        impliedSkip = True
-            else:
-                impliedSkip = False
-
-            self._scheduleStep(
-                stepName,
-                steps,
-                scriptArgs or [],
-                impliedSkip or stepName in skip or "skip" in steps[stepName],
-                startAfter,
-            )
-
-            if printOutput:
-                step = steps[stepName]
-                if step["stdout"]:
-                    print(step["stdout"], end="")
-
-            # If we're supposed to pause between scheduling steps and this
-            # is not the last step, then sleep.
-            if sleep > 0.0 and stepIndex < nSteps - 1:
-                time.sleep(sleep)
-
-        return specification
+        pass
 
     def _scheduleStep(
         self,
@@ -222,106 +127,7 @@ class SlurmPipeline(SlurmPipelineBase):
             steps in the current specification may start. If C{None}, steps in
             the current specification may start immediately.
         """
-        step = steps[stepName]
-        step["tasks"] = defaultdict(set)
-        step["skip"] = skip
-        scriptArgsStr = " ".join(map(str, scriptArgs)) if scriptArgs else ""
-        if scriptArgs:
-            # Single quote each script arg so shell metacharacters and
-            # whitespace are preserved.
-            args = []
-            for arg in map(str, scriptArgs):
-                if "'" in arg:
-                    raise SchedulingError(
-                        'Script argument "%s" contains a single quote, which '
-                        "is currently not supported." % arg
-                    )
-                else:
-                    args.append("'%s'" % arg)
-            scriptArgsStr = " ".join(args)
-        else:
-            scriptArgsStr = ""
-
-        if step.get("error step", False):
-            separator = "?"
-            after = "afternotok"
-        else:
-            separator = ","
-            after = "afterok"
-
-        # taskDependencies is keyed by task name. These are the tasks
-        # started by the steps that the current step depends on.  Its
-        # values are sets of SLURM job ids the tasks that step started and
-        # which this step therefore depends on.
-        step["taskDependencies"] = taskDependencies = defaultdict(set)
-        for stepName in step.get("dependencies", ()):
-            for taskName, jobIds in steps[stepName]["tasks"].items():
-                taskDependencies[taskName].update(jobIds)
-
-        if taskDependencies:
-            if "collect" in step:
-                # This step is a 'collector'. I.e., it is dependent on all
-                # tasks from all its dependent steps and cannot run until
-                # they have all finished. We will only run the script once,
-                # and tell it about all job ids for all tasks that are
-                # depended on.
-                env = environ.copy()
-                env["SP_ORIGINAL_ARGS"] = scriptArgsStr
-                env["SP_SKIP"] = env["SP_SIMULATE"] = str(int(skip))
-                dependencies = separator.join(
-                    sorted(
-                        ("%s:%d" % (after, jobId))
-                        for jobIds in taskDependencies.values()
-                        for jobId in jobIds
-                    )
-                )
-                env["SP_DEPENDENCY_ARG"] = "--dependency=" + dependencies
-                self._runStepScript(step, sorted(taskDependencies), env)
-            else:
-                # The script for this step gets run once for each task in the
-                # steps it depends on.
-                for taskName in sorted(taskDependencies):
-                    env = environ.copy()
-                    env["SP_ORIGINAL_ARGS"] = scriptArgsStr
-                    env["SP_SKIP"] = env["SP_SIMULATE"] = str(int(skip))
-                    jobIds = steps[stepName]["tasks"][taskName]
-                    dependencies = separator.join(
-                        sorted(("%s:%d" % (after, jobId)) for jobId in jobIds)
-                    )
-                    if dependencies:
-                        env["SP_DEPENDENCY_ARG"] = "--dependency=" + dependencies
-                    else:
-                        env.pop("SP_DEPENDENCY_ARG", None)
-                    self._runStepScript(step, [taskName], env)
-        else:
-            # Either this step has no dependencies or the steps it is
-            # dependent on did not start any tasks.
-            env = environ.copy()
-
-            if startAfter:
-                dependencies = separator.join(
-                    sorted(("%s:%d" % (after, jobId)) for jobId in startAfter)
-                )
-                env["SP_DEPENDENCY_ARG"] = "--dependency=" + dependencies
-            else:
-                env.pop("SP_DEPENDENCY_ARG", None)
-
-            if "dependencies" in step:
-                # The step has dependencies, but the dependent steps did
-                # not start any tasks. Run the step as though there were no
-                # dependencies.
-                args = []
-            else:
-                # The step has no dependencies. Run it with the original
-                # command line arguments and put any --startAfter job ids
-                # into the SP_DEPENDENCY_ARG environment variable.
-                args = [] if scriptArgs is None else list(map(str, scriptArgs))
-
-            env["SP_ORIGINAL_ARGS"] = scriptArgsStr
-            env["SP_SKIP"] = env["SP_SIMULATE"] = str(int(skip))
-            self._runStepScript(step, args, env)
-
-        step["scheduledAt"] = time.time()
+        pass
 
     def _runStepScript(self, step: dict, args: list[str], env: dict) -> None:
         """
@@ -334,80 +140,7 @@ class SlurmPipeline(SlurmPipelineBase):
         @raise SchedulingError: If a script outputs a task name more than once
             or if the step script cannot be executed.
         """
-
-        # Record all SP_* environment variables available to the script.
-        step["environ"] = dict((var, env[var]) for var in self.ENV_VARS if var in env)
-
-        try:
-            step["stdout"] = subprocess.check_output(
-                [step["script"]] + args,
-                cwd=step.get("cwd", "."),
-                env=env,
-                stdin=DEVNULL,
-                universal_newlines=True,
-            )
-        except subprocess.CalledProcessError as e:
-            import sys
-
-            if sys.version_info >= (3, 5):
-                raise SchedulingError(
-                    "Could not execute step '%s' script '%s' in directory "
-                    "'%s'. Attempted command: '%s'. Exit status: %s. Standard "
-                    "output: '%s'. Standard error: '%s'."
-                    % (
-                        step["name"],
-                        step["script"],
-                        step.get("cwd", "."),
-                        e.cmd,
-                        e.returncode,
-                        e.output,
-                        e.stderr,
-                    )
-                )
-            else:
-                raise SchedulingError(
-                    "Could not execute step '%s' script '%s' in directory "
-                    "'%s'. Attempted command: '%s'. Exit status: %s."
-                    % (
-                        step["name"],
-                        step["script"],
-                        step.get("cwd", "."),
-                        e.cmd,
-                        e.returncode,
-                    )
-                )
-        except OSError as e:
-            command = " ".join([step["script"]] + args)
-            raise SchedulingError(
-                "Could not execute step '%s' script '%s' in directory "
-                "'%s'. Attempted command: '%s'. Error: %s"
-                % (step["name"], step["script"], step.get("cwd", "."), command, e)
-            )
-
-        # Look at all output lines for task names and SLURM job ids created
-        # (if any) by this script. Ignore any non-matching output.
-        tasks = step["tasks"]
-        for line in step["stdout"].split("\n"):
-            match = self.TASK_NAME_LINE.match(line)
-            if match:
-                taskName = match.group(1)
-                # The job ids follow the 'TASK:' string and the task name.
-                # If they contain duplicates we consider it an error.
-                try:
-                    jobIds = list(map(int, line[match.end(1) :].split()))
-                except ValueError:
-                    raise SchedulingError(
-                        "Task name %r was output with non-numeric job ids by "
-                        "%r script in step named %r. Output line was %r"
-                        % (taskName, step["script"], step["name"], line)
-                    )
-                if len(jobIds) != len(set(jobIds)):
-                    raise SchedulingError(
-                        "Task name %r was output with a duplicate in its "
-                        "job ids %r by %r script in step named %r"
-                        % (taskName, jobIds, step["script"], step["name"])
-                    )
-                tasks[taskName].update(jobIds)
+        pass
 
     def _checkRuntime(
         self,
@@ -438,46 +171,4 @@ class SlurmPipeline(SlurmPipelineBase):
             with values that are step C{dict}s. This provides convenient /
             direct access to steps by name.
         """
-        firstStepFound = False
-
-        if firstStep is not None and firstStep not in steps:
-            raise SchedulingError(
-                "First step %r not found in specification" % firstStep
-            )
-
-        if lastStep is not None and lastStep not in steps:
-            raise SchedulingError("Last step %r not found in specification" % lastStep)
-
-        if nice is not None:
-            try:
-                nice = int(nice)
-            except ValueError:
-                raise SchedulingError("Nice (priority) value %r is not numeric" % nice)
-            else:
-                if nice < self.NICE_HIGHEST or nice > self.NICE_LOWEST:
-                    raise SchedulingError(
-                        "Nice (priority) value %r is outside the allowed "
-                        "[%d, %d] range" % (nice, self.NICE_HIGHEST, self.NICE_LOWEST)
-                    )
-
-        for step in steps.values():
-            if step["name"] == firstStep:
-                firstStepFound = True
-
-            if step["name"] == lastStep:
-                if firstStep is not None and not firstStepFound:
-                    raise SchedulingError(
-                        "Last step (%r) occurs before first step (%r) in "
-                        "the specification" % (lastStep, firstStep)
-                    )
-
-        if skip:
-            unknownSteps = skip - set(steps)
-            if unknownSteps:
-                raise SchedulingError(
-                    "Unknown skip step%s (%s) passed to schedule"
-                    % (
-                        "" if len(unknownSteps) == 1 else "s",
-                        ", ".join(sorted(unknownSteps)),
-                    )
-                )
+        pass

@@ -33,62 +33,7 @@ class SAcct:
         @param jobIds: A C{set} of C{int} job ids to get accounting information for.
         @return: A C{dict} of job information from sacct.
         """
-        # Copy of our argument because we will modify it.
-        jobIds = set(jobIds)
-        jobs: defaultdict[int, dict[str, str]] = defaultdict(dict)
-        args = [
-            "sacct",
-            "-P",
-            "--format",
-            "JobId," + self.fieldNames,
-            "--jobs",
-            ",".join(map(str, sorted(jobIds))),
-        ]
-        try:
-            out = subprocess.check_output(args, universal_newlines=True)
-        except OSError as e:
-            raise SAcctError(
-                "Encountered OSError (%s) when running '%s'" % (e, " ".join(args))
-            )
-
-        fieldNamesLower = tuple(map(str.lower, self.fieldNames.split(",")))
-
-        for count, line in enumerate(out.split("\n")):
-            if count == 0 or (count == 1 and line and line[0] == "-"):
-                # First or second header line. When sacct is run with no
-                # arguments it for some reason prints a second header line
-                # that consists of hyphens and spaces. Check for that just
-                # in case it prints it under other circumstances.
-                continue
-            elif line:
-                fields = line.split("|")
-                if fields[0].find(".") > -1:
-                    # Ignore lines that have a job id like 1153494.extern
-                    continue
-                jobId = int(fields[0])
-                if jobId in jobs:
-                    raise SAcctError(
-                        "Job id %d found more than once in '%s' output"
-                        % (jobId, " ".join(args))
-                    )
-                if jobId in jobIds:
-                    jobIds.remove(jobId)
-                    fields.pop(0)
-                    jobInfo = jobs[jobId]
-                    for fieldName, value in zip(fieldNamesLower, fields):
-                        jobInfo[fieldName] = value
-
-        if jobIds:
-            raise SAcctError(
-                "sacct did not return information about the following job "
-                "id%s: %s"
-                % (
-                    "" if len(jobIds) == 1 else "s",
-                    ", ".join(map(str, sorted(jobIds))),
-                )
-            )
-
-        return jobs
+        pass
 
     def finished(self, jobId: int) -> bool:
         """
@@ -98,7 +43,7 @@ class SAcct:
         @raise KeyError: If the job id cannot be found.
         @return: A C{bool} indicating whether the job has finished.
         """
-        return self.jobs[jobId]["state"] not in {"PENDING", "RUNNING"}
+        pass
 
     def failed(self, jobId: int) -> bool:
         """
@@ -108,7 +53,7 @@ class SAcct:
         @raise KeyError: If the job id cannot be found.
         @return: A C{bool} indicating whether the job failed.
         """
-        return self.jobs[jobId]["state"] == "FAILED"
+        pass
 
     def completed(self, jobId: int) -> bool:
         """
@@ -118,7 +63,7 @@ class SAcct:
         @raise KeyError: If the job id cannot be found.
         @return: A C{bool} indicating whether the job completed.
         """
-        return self.jobs[jobId]["state"] == "COMPLETED"
+        pass
 
     def state(self, jobId: int) -> str:
         """
@@ -128,7 +73,7 @@ class SAcct:
         @raise KeyError: If the job id cannot be found.
         @return: The C{str} job state.
         """
-        return self.jobs[jobId]["state"]
+        pass
 
     def summarize(self, jobId: int) -> str:
         """
@@ -138,8 +83,4 @@ class SAcct:
         @raise KeyError: If the job has not yet terminated.
         @return: a C{str} describing the job's state.
         """
-        jobInfo = self.jobs[jobId]
-        return ", ".join(
-            "%s=%s" % (fieldName, jobInfo[fieldName.lower()])
-            for fieldName in self.fieldNames.split(",")
-        )
+        pass
